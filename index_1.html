@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>2048: Zenith Summit</title>
+    <link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --sky-deep: #0D1B3E;
+            --sky-mid: #4A148C;
+            --sky-bright: #EC407A;
+            --sky-light: #F48FB1;
+            --celeste-cyan: #00E5FF;
+            --celeste-dark: #0A0A20;
+            --grid-bg: rgba(8, 8, 28, 0.92);
+            --cell-bg: rgba(129, 212, 250, 0.06);
+            --cell-border: rgba(225, 245, 254, 0.12);
+            --text-light: #FFFFFF;
+            --anim-speed: 0.1s;
+
+            /* グリッドサイズ（デスクトップ） */
+            --grid-size: 480px;
+            --gap: 12px;
+            --tile-size: 111px; /* (480 - 12*3) / 4 = 111 */
+            --step: 123px;      /* tile-size + gap = 123 */
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        /* ─── 背景レイヤー（固定・完全分離） ─── */
+        body {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            font-family: 'VT323', monospace;
+            background: linear-gradient(
+                to bottom,
+                var(--sky-deep) 0%,
+                var(--sky-mid) 40%,
+                var(--sky-bright) 70%,
+                var(--sky-light) 100%
+            );
+            color: var(--text-light);
+            touch-action: none;
+            overflow: hidden;
+            position: relative;
+            gap: 10px;
+            padding: 10px;
+        }
+
+        /* 雲のアクセント（固定） */
+        body::before {
+            content: "";
+            position: fixed;
+            inset: 0;
+            background:
+                radial-gradient(ellipse at 75% 85%, rgba(244,143,177,0.35) 0%, transparent 55%),
+                radial-gradient(ellipse at 20% 65%, rgba(236,64,122,0.25) 0%, transparent 45%),
+                radial-gradient(ellipse at 50% 30%, rgba(74,20,140,0.2) 0%, transparent 60%);
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        /* 雪レイヤー（固定・独立） */
+        #snow-layer {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 0;
+            overflow: hidden;
+        }
+
+        .snowflake {
+            position: absolute;
+            top: -10px;
+            border-radius: 50%;
+            background: rgba(255,255,255,0.7);
+            animation: snowDrift linear infinite;
+        }
+
+        @keyframes snowDrift {
+            0%   { transform: translateY(0) translateX(0); opacity: 0; }
+            10%  { opacity: 1; }
+            90%  { opacity: 0.6; }
+            100% { transform: translateY(110vh) translateX(var(--drift, 20px)); opacity: 0; }
+        }
+
+        /* 山シルエット（固定） */
+        #mountain-layer {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            height: 45%;
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        /* ─── ヘッダー ─── */
+        .header {
+            text-align: center;
+            z-index: 10;
+            position: relative;
+        }
+
+        .title-container h1 {
+            font-size: clamp(72px, 15vw, 140px);
+            line-height: 0.85;
+            background: linear-gradient(to bottom, #FFFFFF 0%, #F9C0D4 35%, #EC407A 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            filter: drop-shadow(3px 3px 0px var(--celeste-dark)) drop-shadow(1px 1px 0px var(--sky-mid));
+            letter-spacing: -4px;
+        }
+
+        .subtitle {
+            font-size: 18px;
+            color: rgba(255,255,255,0.55);
+            letter-spacing: 4px;
+            margin-top: 2px;
+            text-transform: uppercase;
+        }
+
+        /* ─── スコア ─── */
+        .scores-wrapper {
+            display: flex;
+            gap: 12px;
+            justify-content: center;
+            margin-top: 6px;
+        }
+
+        .score-container {
+            background: rgba(255,255,255,0.07);
+            padding: 4px 18px;
+            border: 3px solid rgba(255,255,255,0.6);
+            box-shadow: 3px 3px 0px var(--celeste-dark);
+            text-align: center;
+            min-width: 110px;
+            backdrop-filter: blur(4px);
+            position: relative;
+            overflow: hidden;
+        }
+
+        .score-container::before {
+            content: "";
+            position: absolute;
+            inset: 0;
+            background: linear-gradient(135deg, rgba(255,255,255,0.05) 0%, transparent 60%);
+        }
+
+        .score-label {
+            font-size: 16px;
+            display: block;
+            color: var(--sky-light);
+            letter-spacing: 2px;
+        }
+
+        .score-value {
+            font-size: 38px;
+            display: block;
+            line-height: 1;
+            color: #FFF;
+            text-shadow: 2px 2px 0 var(--celeste-dark);
+            transition: transform 0.15s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        .score-value.bump {
+            animation: scoreBump 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        @keyframes scoreBump {
+            0%   { transform: scale(1); }
+            50%  { transform: scale(1.25); color: #EEFF41; }
+            100% { transform: scale(1); }
+        }
+
+        /* ─── ボタン ─── */
+        .controls {
+            z-index: 10;
+            position: relative;
+        }
+
+        button {
+            font-family: 'VT323', monospace;
+            background: linear-gradient(135deg, var(--sky-mid) 0%, #6A1B9A 100%);
+            color: white;
+            border: 3px solid rgba(255,255,255,0.8);
+            box-shadow: 3px 3px 0px var(--celeste-dark);
+            padding: 6px 28px;
+            font-size: 26px;
+            cursor: pointer;
+            position: relative;
+            top: 0; left: 0;
+            transition: top 0.05s, left 0.05s, box-shadow 0.05s;
+            letter-spacing: 1px;
+        }
+
+        button:hover {
+            background: linear-gradient(135deg, #6A1B9A 0%, #8E24AA 100%);
+        }
+
+        button:active {
+            top: 3px; left: 3px;
+            box-shadow: 0px 0px 0px var(--celeste-dark);
+        }
+
+        /* ─── ゲームボード ─── */
+        #game-outer {
+            position: relative;
+            padding: 10px;
+            background: rgba(6, 6, 22, 0.97);
+            border: 5px solid rgba(255,255,255,0.85);
+            box-shadow:
+                5px 5px 0px var(--celeste-dark),
+                0 0 40px rgba(236,64,122,0.15),
+                inset 0 0 20px rgba(0,229,255,0.03);
+            z-index: 10;
+        }
+
+        #game-container {
+            position: relative;
+            width: var(--grid-size);
+            height: var(--grid-size);
+            background: var(--grid-bg);
+        }
+
+        /* 空きマス */
+        .grid-cell {
+            position: absolute;
+            width: var(--tile-size);
+            height: var(--tile-size);
+            background: var(--cell-bg);
+            border: 1px solid var(--cell-border);
+            border-radius: 2px;
+        }
+
+        /* ─── タイル ─── */
+        .tile {
+            position: absolute;
+            width: var(--tile-size);
+            height: var(--tile-size);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 58px;
+            font-weight: bold;
+            border: 3px solid rgba(10,10,32,0.4);
+            border-radius: 2px;
+            z-index: 2;
+            /* left/topで位置制御、transformはスケールのみ */
+            transition:
+                left var(--anim-speed) cubic-bezier(0.25, 0.46, 0.45, 0.94),
+                top  var(--anim-speed) cubic-bezier(0.25, 0.46, 0.45, 0.94);
+            text-shadow: 1px 1px 0 rgba(10,10,32,0.25);
+            will-change: left, top;
+        }
+
+        /* 新規タイル出現 */
+        .tile-new {
+            animation: tileAppear 0.18s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+
+        @keyframes tileAppear {
+            0%   { transform: scale(0);    opacity: 0; }
+            80%  { transform: scale(1.08); opacity: 1; }
+            100% { transform: scale(1);    opacity: 1; }
+        }
+
+        /* マージアニメーション */
+        .tile-merged {
+            animation: tileMerge 0.16s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+            z-index: 3;
+        }
+
+        @keyframes tileMerge {
+            0%   { transform: scale(1); }
+            40%  { transform: scale(1.18); filter: brightness(1.3); }
+            100% { transform: scale(1); filter: brightness(1); }
+        }
+
+        /* ゴーストタイル（マージ消滅） */
+        .tile-ghost {
+            animation: tileGhost 0.12s ease-out forwards;
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        @keyframes tileGhost {
+            0%   { transform: scale(1);   opacity: 0.6; }
+            100% { transform: scale(1.1); opacity: 0; }
+        }
+
+        /* ─── タイル配色 ─── */
+        .tile-2    { background: #F0F4FF; color: #1A1040; }
+        .tile-4    { background: #C8E6FA; color: #0D3B5E; }
+        .tile-8    { background: #81D4FA; color: #ffffff; }
+        .tile-16   { background: #D1B3F0; color: #2D0D5E; }
+        .tile-32   { background: #BA68C8; color: #ffffff; }
+        .tile-64   { background: #9C27B0; color: #ffffff; }
+        .tile-128  { background: #7986CB; color: #ffffff; font-size: 48px; }
+        .tile-256  { background: #5C6BC0; color: #ffffff; font-size: 48px; }
+        .tile-512  { background: #3949AB; color: #ffffff; font-size: 48px; }
+        .tile-1024 { background: #D4E157; color: #1A1000; font-size: 40px; }
+        .tile-2048 { background: #EEFF41; color: #1A1000; font-size: 40px;
+                     box-shadow: 0 0 20px rgba(238,255,65,0.5); }
+        .tile-super{ background: #FF80AB; color: #ffffff; font-size: 32px;
+                     box-shadow: 0 0 24px rgba(255,128,171,0.6); }
+
+        /* ─── ゲームオーバー ─── */
+        #game-over {
+            position: absolute;
+            inset: 0;
+            background: rgba(6, 6, 22, 0.96);
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+            text-align: center;
+            backdrop-filter: blur(6px);
+            animation: fadeIn 0.3s ease;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to   { opacity: 1; }
+        }
+
+        #game-over h2 {
+            font-size: 64px;
+            color: #FFF;
+            text-shadow: 4px 4px 0 var(--sky-mid);
+            margin-bottom: 8px;
+        }
+
+        #final-score-msg {
+            font-size: 38px;
+            color: var(--sky-light);
+            margin-bottom: 20px;
+        }
+
+        /* ─── ヒントテキスト ─── */
+        .hint {
+            font-size: 15px;
+            color: rgba(255,255,255,0.3);
+            letter-spacing: 1px;
+            z-index: 10;
+            position: relative;
+        }
+
+        /* ─── スマホ対応 ─── */
+        @media (max-width: 520px) {
+            :root {
+                --grid-size: 300px;
+                --gap: 8px;
+                --tile-size: 69px;  /* (300 - 8*3) / 4 = 69 */
+                --step: 77px;       /* 69 + 8 */
+            }
+
+            .title-container h1 { font-size: 80px; letter-spacing: -3px; }
+            .subtitle { font-size: 14px; }
+            .score-value { font-size: 28px; }
+            .score-container { min-width: 85px; padding: 3px 12px; }
+
+            .tile { font-size: 34px; }
+            .tile-128, .tile-256, .tile-512 { font-size: 28px; }
+            .tile-1024, .tile-2048 { font-size: 24px; }
+            .tile-super { font-size: 20px; }
+
+            #game-over h2 { font-size: 44px; }
+            #final-score-msg { font-size: 26px; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- 雪レイヤー（独立・固定） -->
+    <div id="snow-layer"></div>
+
+    <!-- 山シルエット（SVG・固定） -->
+    <svg id="mountain-layer" viewBox="0 0 1200 400" preserveAspectRatio="xMidYMax slice" xmlns="http://www.w3.org/2000/svg">
+        <!-- 遠景の山 -->
+        <polygon points="0,400 150,180 280,280 420,120 560,240 680,100 820,230 950,150 1100,260 1200,180 1200,400" fill="#1A237E" opacity="0.6"/>
+        <!-- 中景の山 -->
+        <polygon points="0,400 80,310 200,200 350,300 500,180 640,290 750,160 900,280 1050,190 1200,270 1200,400" fill="#311B92" opacity="0.7"/>
+        <!-- 雪冠 -->
+        <polygon points="150,180 120,200 180,200" fill="rgba(255,255,255,0.5)"/>
+        <polygon points="420,120 390,145 450,145" fill="rgba(255,255,255,0.55)"/>
+        <polygon points="680,100 648,128 712,128" fill="rgba(255,255,255,0.6)"/>
+        <polygon points="950,150 920,172 980,172" fill="rgba(255,255,255,0.5)"/>
+    </svg>
+
+    <!-- ヘッダー -->
+    <div class="header">
+        <div class="title-container">
+            <h1>2048</h1>
+        </div>
+        <div class="subtitle">Zenith Summit</div>
+        <div class="scores-wrapper">
+            <div class="score-container">
+                <span class="score-label">SCORE</span>
+                <span id="score" class="score-value">0</span>
+            </div>
+            <div class="score-container">
+                <span class="score-label">BEST</span>
+                <span id="best-score" class="score-value">0</span>
+            </div>
+        </div>
+    </div>
+
+    <div class="controls">
+        <button onclick="resetGame()">▶ Start Climb</button>
+    </div>
+
+    <div id="game-outer">
+        <div id="game-container">
+            <!-- グリッドセル（背景） -->
+            <!-- JSで生成 -->
+
+            <div id="game-over">
+                <h2>Summit Failed!</h2>
+                <div id="final-score-msg">Score: <span id="final-score">0</span></div>
+                <button onclick="resetGame()">Climb Again</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="hint">← ↑ ↓ → / Swipe to move</div>
+
+    <script>
+    // ─── 雪を動的生成 ───
+    (function createSnow() {
+        const layer = document.getElementById('snow-layer');
+        for (let i = 0; i < 40; i++) {
+            const flake = document.createElement('div');
+            flake.className = 'snowflake';
+            const size = Math.random() * 3 + 1;
+            const left = Math.random() * 100;
+            const duration = Math.random() * 20 + 15;
+            const delay = Math.random() * 20;
+            const drift = (Math.random() - 0.5) * 80;
+            flake.style.cssText = `
+                width: ${size}px; height: ${size}px;
+                left: ${left}%;
+                animation-duration: ${duration}s;
+                animation-delay: -${delay}s;
+                --drift: ${drift}px;
+                opacity: ${Math.random() * 0.5 + 0.2};
+            `;
+            layer.appendChild(flake);
+        }
+    })();
+
+    // ─── グリッドセル生成 ───
+    (function createGridCells() {
+        const container = document.getElementById('game-container');
+        const gap = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--gap')) || 12;
+        const tileSize = parseInt(getComputedStyle(document.documentElement).getPropertyValue('--tile-size')) || 111;
+        for (let r = 0; r < 4; r++) {
+            for (let c = 0; c < 4; c++) {
+                const cell = document.createElement('div');
+                cell.className = 'grid-cell';
+                cell.style.left = (c * (tileSize + gap)) + 'px';
+                cell.style.top  = (r * (tileSize + gap)) + 'px';
+                container.insertBefore(cell, document.getElementById('game-over'));
+            }
+        }
+    })();
+
+    // ─── ゲームロジック ───
+    const container       = document.getElementById('game-container');
+    const scoreDisplay    = document.getElementById('score');
+    const bestScoreDisplay= document.getElementById('best-score');
+    const gameOverDisplay = document.getElementById('game-over');
+    const finalScoreDisplay = document.getElementById('final-score');
+
+    let board = [], tilesDOM = [], score = 0, bestScore = 0;
+    let isAnimating = false, gameActive = true;
+    const ANIM_MS = 100;
+
+    // ウィンドウリサイズ時にグリッドサイズを再計算
+    function getTileStep() {
+        const style = getComputedStyle(document.documentElement);
+        const tile = parseFloat(style.getPropertyValue('--tile-size')) || 111;
+        const gap  = parseFloat(style.getPropertyValue('--gap')) || 12;
+        return tile + gap;
+    }
+
+    function getTileSize() {
+        return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--tile-size')) || 111;
+    }
+
+    // ─── Tile クラス ───
+    class Tile {
+        constructor(row, col, value) {
+            this.row = row; this.col = col; this.value = value;
+            this.id = Date.now() + Math.random();
+            this.isMerged = false;
+            this.element = this._createDOM();
+        }
+
+        _createDOM() {
+            const step = getTileStep();
+            const el = document.createElement('div');
+            el.className = this._className();
+            el.textContent = this.value;
+            el.style.left = (this.col * step) + 'px';
+            el.style.top  = (this.row * step) + 'px';
+            container.insertBefore(el, gameOverDisplay);
+            return el;
+        }
+
+        _className() {
+            let c = `tile tile-${this.value}`;
+            if (this.value > 2048) c = 'tile tile-super';
+            return c;
+        }
+
+        moveTo(row, col) {
+            const step = getTileStep();
+            this.row = row; this.col = col;
+            this.element.style.left = (col * step) + 'px';
+            this.element.style.top  = (row * step) + 'px';
+        }
+
+        updateValue(v) {
+            this.value = v;
+            setTimeout(() => {
+                this.element.textContent = v;
+                this.element.className = this._className();
+                this.element.classList.add('tile-merged');
+                setTimeout(() => this.element.classList.remove('tile-merged'), ANIM_MS);
+            }, ANIM_MS);
+        }
+
+        remove() {
+            this.element.classList.add('tile-ghost');
+            tilesDOM = tilesDOM.filter(t => t.id !== this.id);
+            setTimeout(() => this.element.remove(), ANIM_MS + 20);
+        }
+    }
+
+    // ─── 初期化 ───
+    function initGame() {
+        tilesDOM.forEach(t => t.element && t.element.remove());
+        board = Array(4).fill(null).map(() => Array(4).fill(0));
+        tilesDOM = [];
+        score = 0; updateScore(0);
+        try { bestScore = parseInt(localStorage.getItem('2048-zenith-best')) || 0; } catch(e) {}
+        bestScoreDisplay.textContent = bestScore;
+        gameOverDisplay.style.display = 'none';
+        gameActive = true; isAnimating = false;
+        addTile(); addTile();
+    }
+
+    function addTile() {
+        const empty = [];
+        for (let r = 0; r < 4; r++)
+            for (let c = 0; c < 4; c++)
+                if (board[r][c] === 0) empty.push({r, c});
+        if (!empty.length) return;
+        const {r, c} = empty[Math.floor(Math.random() * empty.length)];
+        const v = Math.random() < 0.9 ? 2 : 4;
+        board[r][c] = v;
+        const t = new Tile(r, c, v);
+        t.element.classList.add('tile-new');
+        tilesDOM.push(t);
+    }
+
+    function updateScore(add) {
+        score += add;
+        scoreDisplay.textContent = score;
+        if (add > 0) {
+            scoreDisplay.classList.remove('bump');
+            void scoreDisplay.offsetWidth;
+            scoreDisplay.classList.add('bump');
+        }
+        if (score > bestScore) {
+            bestScore = score;
+            bestScoreDisplay.textContent = bestScore;
+            try { localStorage.setItem('2048-zenith-best', bestScore); } catch(e) {}
+        }
+    }
+
+    // ─── 移動ロジック ───
+    function move(dir) {
+        if (isAnimating || !gameActive) return;
+        isAnimating = true;
+
+        let changed = false, gained = 0;
+        tilesDOM.forEach(t => { t.isMerged = false; });
+
+        const vert = dir === 'up' || dir === 'down';
+        const fwd  = dir === 'right' || dir === 'down';
+
+        for (let i = 0; i < 4; i++) {
+            for (let j = fwd ? 2 : 1; fwd ? j >= 0 : j < 4; fwd ? j-- : j++) {
+                const r = vert ? j : i;
+                const c = vert ? i : j;
+                if (board[r][c] === 0) continue;
+
+                let nr = r, nc = c;
+                const srcTile = tilesDOM.find(t => t.row === r && t.col === c);
+
+                while (true) {
+                    const sr = nr + (dir === 'up' ? -1 : dir === 'down' ? 1 : 0);
+                    const sc = nc + (dir === 'left' ? -1 : dir === 'right' ? 1 : 0);
+                    if (sr < 0 || sr >= 4 || sc < 0 || sc >= 4) break;
+                    if (board[sr][sc] === 0) { nr = sr; nc = sc; }
+                    else if (board[sr][sc] === board[r][c]) {
+                        const dst = tilesDOM.find(t => t.row === sr && t.col === sc);
+                        if (dst && !dst.isMerged) { nr = sr; nc = sc; }
+                        break;
+                    } else break;
+                }
+
+                if (nr !== r || nc !== c) {
+                    if (board[nr][nc] === board[r][c]) {
+                        const nv = board[r][c] * 2;
+                        board[nr][nc] = nv; board[r][c] = 0;
+                        gained += nv;
+                        const dstTile = tilesDOM.find(t => t.row === nr && t.col === nc);
+                        srcTile.moveTo(nr, nc);
+                        dstTile.remove();
+                        srcTile.updateValue(nv);
+                        srcTile.isMerged = true;
+                    } else {
+                        board[nr][nc] = board[r][c]; board[r][c] = 0;
+                        srcTile.moveTo(nr, nc);
+                    }
+                    changed = true;
+                }
+            }
+        }
+
+        if (changed) {
+            setTimeout(() => {
+                addTile();
+                updateScore(gained);
+                isAnimating = false;
+                checkGameOver();
+            }, ANIM_MS + 20);
+        } else {
+            isAnimating = false;
+        }
+    }
+
+    function checkGameOver() {
+        for (let r = 0; r < 4; r++) if (board[r].includes(0)) return;
+        for (let r = 0; r < 4; r++) for (let c = 0; c < 3; c++) if (board[r][c] === board[r][c+1]) return;
+        for (let c = 0; c < 4; c++) for (let r = 0; r < 3; r++) if (board[r][c] === board[r+1][c]) return;
+        gameActive = false;
+        finalScoreDisplay.textContent = score;
+        setTimeout(() => { gameOverDisplay.style.display = 'flex'; }, ANIM_MS * 2);
+    }
+
+    function resetGame() { initGame(); }
+
+    // ─── 入力ハンドラ ───
+    window.addEventListener('keydown', e => {
+        const map = { ArrowLeft:'left', ArrowRight:'right', ArrowUp:'up', ArrowDown:'down' };
+        if (map[e.key]) { e.preventDefault(); move(map[e.key]); }
+    });
+
+    let tx, ty;
+    window.addEventListener('touchstart', e => {
+        tx = e.touches[0].clientX; ty = e.touches[0].clientY;
+    }, { passive: false });
+
+    window.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+
+    window.addEventListener('touchend', e => {
+        if (tx == null) return;
+        const dx = e.changedTouches[0].clientX - tx;
+        const dy = e.changedTouches[0].clientY - ty;
+        if (Math.max(Math.abs(dx), Math.abs(dy)) > 25) {
+            move(Math.abs(dx) > Math.abs(dy)
+                ? (dx > 0 ? 'right' : 'left')
+                : (dy > 0 ? 'down'  : 'up'));
+        }
+        tx = ty = null;
+    }, { passive: false });
+
+    // ─── 起動 ───
+    initGame();
+    </script>
+</body>
+</html>
