@@ -1,0 +1,1089 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>2048: Zenith Summit</title>
+    <link href="https://fonts.googleapis.com/css2?family=VT323&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --grid-size: 480px;
+            --gap: 10px;
+            --tile-size: 112px;
+            --anim-speed: 0.1s;
+            --celeste-dark: #0A0820;
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+
+        body {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            font-family: 'VT323', monospace;
+            background:
+                linear-gradient(to bottom,
+                    #0D1B3E 0%,
+                    #1E1560 15%,
+                    #4A2080 30%,
+                    #8B3A8A 50%,
+                    #D45E78 65%,
+                    #F09070 80%,
+                    #F8C8A0 100%
+                );
+            color: #fff;
+            touch-action: none;
+            overflow: hidden;
+            position: relative;
+            gap: 8px;
+            padding: 8px;
+            image-rendering: pixelated;
+        }
+
+        /* 固定背景レイヤー */
+        #bg-layer {
+            position: fixed;
+            inset: 0;
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        /* ピクセル雲 */
+        .px-cloud {
+            position: absolute;
+            image-rendering: pixelated;
+            opacity: 0;
+            animation: cloudDrift linear infinite;
+        }
+
+        @keyframes cloudDrift {
+            0%   { transform: translateX(-250px); opacity: 0; }
+            6%   { opacity: var(--cloud-op, 0.35); }
+            94%  { opacity: var(--cloud-op, 0.35); }
+            100% { transform: translateX(110vw); opacity: 0; }
+        }
+
+        /* ピクセル雪 */
+        .px-snow {
+            position: absolute;
+            background: #fff;
+            image-rendering: pixelated;
+            animation: snowFall linear infinite;
+        }
+
+        @keyframes snowFall {
+            0%   { transform: translateY(-8px) translateX(0); opacity: 0; }
+            8%   { opacity: 1; }
+            92%  { opacity: 0.8; }
+            100% { transform: translateY(110vh) translateX(var(--drift,12px)); opacity: 0; }
+        }
+
+        /* 山シルエット */
+        #mountain-svg {
+            position: fixed;
+            bottom: 0; left: 0;
+            width: 100%; height: 50%;
+            pointer-events: none;
+            z-index: 0;
+        }
+
+        /* ══ ヘッダー ══ */
+        .header {
+            text-align: center;
+            z-index: 10;
+            position: relative;
+        }
+
+        .title-container h1 {
+            font-size: clamp(60px, 13vw, 128px);
+            line-height: 0.88;
+            color: #fff;
+            text-shadow:
+                4px 0 0 #EC407A,
+                -4px 0 0 #EC407A,
+                0 4px 0 #B02050,
+                0 -4px 0 #EC407A,
+                6px 6px 0 #0A0820;
+            letter-spacing: -2px;
+        }
+
+        .subtitle {
+            font-size: 18px;
+            letter-spacing: 6px;
+            color: rgba(255,255,255,0.65);
+            text-shadow: 2px 2px 0 #0A0820;
+            text-transform: uppercase;
+        }
+
+        .scores-wrapper {
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+            margin-top: 6px;
+        }
+
+        .score-container {
+            background: rgba(10,8,32,0.78);
+            border: 3px solid #fff;
+            box-shadow: 3px 3px 0 #0A0820, inset 1px 1px 0 rgba(255,255,255,0.12);
+            padding: 3px 16px 2px;
+            min-width: 105px;
+            text-align: center;
+        }
+
+        .score-label {
+            font-size: 14px;
+            display: block;
+            color: #F48FB1;
+            letter-spacing: 3px;
+        }
+
+        .score-value {
+            font-size: 36px;
+            display: block;
+            line-height: 1;
+            color: #fff;
+            text-shadow: 2px 2px 0 #0A0820;
+        }
+
+        .score-value.bump {
+            animation: scoreBump 0.22s cubic-bezier(0.175,0.885,0.32,1.275);
+        }
+
+        @keyframes scoreBump {
+            0%   { transform: scale(1); color: #fff; }
+            50%  { transform: scale(1.32); color: #EEFF41; text-shadow: 0 0 10px #EEFF41, 2px 2px 0 #0A0820; }
+            100% { transform: scale(1); color: #fff; }
+        }
+
+        /* ボタン */
+        .controls { z-index: 10; position: relative; }
+
+        button {
+            font-family: 'VT323', monospace;
+            background: #4A148C;
+            color: #fff;
+            border: 3px solid #fff;
+            box-shadow: 3px 3px 0 #0A0820;
+            padding: 5px 26px 3px;
+            font-size: 26px;
+            cursor: pointer;
+            letter-spacing: 2px;
+            position: relative;
+            top: 0; left: 0;
+            transition: top 0.05s, left 0.05s, box-shadow 0.05s, background 0.1s;
+        }
+
+        button:hover { background: #6A1B9A; }
+        button:active { top: 3px; left: 3px; box-shadow: 0 0 0 #0A0820; }
+
+        /* ══ ゲームボード ══ */
+        #game-outer {
+            position: relative;
+            padding: 10px;
+            background: rgba(6,4,20,0.97);
+            border: 4px solid #fff;
+            box-shadow: 4px 4px 0 #0A0820, 0 0 32px rgba(236,64,122,0.18);
+            z-index: 10;
+        }
+
+        /* ピクセルコーナー装飾 */
+        #game-outer::before { content:""; position:absolute; top:-4px; left:-4px; width:8px; height:8px; background:#EC407A; z-index:1; }
+        #game-outer::after  { content:""; position:absolute; bottom:-4px; right:-4px; width:8px; height:8px; background:#EC407A; z-index:1; }
+
+        #game-container {
+            position: relative;
+            width: var(--grid-size);
+            height: var(--grid-size);
+            background: #05031A;
+        }
+
+        .grid-cell {
+            position: absolute;
+            width: var(--tile-size);
+            height: var(--tile-size);
+            background: rgba(255,255,255,0.035);
+            border: 2px solid rgba(255,255,255,0.07);
+        }
+
+        .grid-cell::after {
+            content:"";
+            position:absolute;
+            top:50%; left:50%;
+            transform:translate(-50%,-50%);
+            width:3px; height:3px;
+            background:rgba(255,255,255,0.05);
+        }
+
+        /* ══ タイル ══ */
+        .tile {
+            position: absolute;
+            width: var(--tile-size);
+            height: var(--tile-size);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: bold;
+            font-size: 56px;
+            z-index: 2;
+            border: 3px solid rgba(0,0,0,0.45);
+            outline: 2px solid rgba(255,255,255,0.12);
+            outline-offset: -5px;
+            transition:
+                left var(--anim-speed) cubic-bezier(0.25, 0.46, 0.45, 0.94),
+                top  var(--anim-speed) cubic-bezier(0.25, 0.46, 0.45, 0.94);
+            will-change: left, top;
+            image-rendering: pixelated;
+        }
+
+        .tile-new {
+            animation: tileAppear 0.2s cubic-bezier(0.175,0.885,0.32,1.275) forwards;
+        }
+
+        @keyframes tileAppear {
+            0%   { transform: scale(0) rotate(-6deg); opacity: 0; }
+            65%  { transform: scale(1.12) rotate(1.5deg); opacity: 1; }
+            100% { transform: scale(1) rotate(0deg); opacity: 1; }
+        }
+
+        .tile-merged {
+            animation: tileMerge 0.2s cubic-bezier(0.4,0,0.2,1) forwards;
+            z-index: 3;
+        }
+
+        @keyframes tileMerge {
+            0%   { transform: scale(1); }
+            35%  { transform: scale(1.24); filter: brightness(1.55) saturate(1.4); }
+            100% { transform: scale(1);   filter: brightness(1) saturate(1); }
+        }
+
+        .tile-ghost {
+            animation: tileGhost 0.12s ease-out forwards;
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        @keyframes tileGhost {
+            0%   { transform: scale(1); opacity: 0.65; filter: brightness(1.5); }
+            100% { transform: scale(1.18); opacity: 0; }
+        }
+
+        /* ══════════════════════════════════════
+           タイル配色
+           2〜64 : 寒色系（白→水色→紫）　薄→濃
+           128〜256 : 暖色転換（ピンク→オレンジ）
+           512〜 : 光る・グロー・爆発的
+        ══════════════════════════════════════ */
+
+        /* Lv1: ほぼ白 */
+        .tile-2 {
+            background: #EEF2FF;
+            color: #18103C;
+            border-color: #B8C0E0;
+            outline-color: rgba(255,255,255,0.3);
+            text-shadow: 1px 1px 0 rgba(255,255,255,0.8);
+        }
+
+        /* Lv2: 薄水色 */
+        .tile-4 {
+            background: #A8D8F0;
+            color: #082840;
+            border-color: #68B0D8;
+            border-top-color: #C8EAF8;
+            text-shadow: 1px 1px 0 rgba(255,255,255,0.6);
+        }
+
+        /* Lv3: 水色〜青 */
+        .tile-8 {
+            background: #48A8E0;
+            color: #fff;
+            border-color: #1878B8;
+            border-top-color: #80C8F0;
+            text-shadow: 2px 2px 0 #082840;
+            box-shadow: inset 0 -3px 0 rgba(0,0,0,0.25), inset 0 2px 0 rgba(255,255,255,0.15);
+        }
+
+        /* Lv4: 薄紫 */
+        .tile-16 {
+            background: #B888E0;
+            color: #fff;
+            border-color: #7848B8;
+            border-top-color: #D8AAFF;
+            text-shadow: 2px 2px 0 #1A0840;
+            box-shadow: inset 0 -3px 0 rgba(0,0,0,0.3), inset 0 2px 0 rgba(255,255,255,0.12);
+        }
+
+        /* Lv5: 紫（はっきり） */
+        .tile-32 {
+            background: #7830C0;
+            color: #F0D8FF;
+            border-color: #4810A0;
+            border-top-color: #A860E0;
+            text-shadow: 2px 2px 0 #1A0040;
+            box-shadow: inset 0 -4px 0 rgba(0,0,0,0.35), inset 0 2px 0 rgba(255,255,255,0.1);
+        }
+
+        /* Lv6: 濃紫〜インディゴ */
+        .tile-64 {
+            background: #4A1090;
+            color: #D8A8FF;
+            border-color: #280870;
+            border-top-color: #7830C0;
+            text-shadow: 2px 2px 0 #100030, 0 0 6px rgba(200,120,255,0.4);
+            box-shadow: inset 0 -4px 0 rgba(0,0,0,0.4), inset 0 2px 0 rgba(180,80,255,0.12),
+                        0 0 6px rgba(120,0,200,0.2);
+        }
+
+        /* Lv7: ── 128 暖色へ転換 ── ピンク */
+        .tile-128 {
+            background: #D84070;
+            color: #fff;
+            border-color: #A01848;
+            border-top-color: #F87090;
+            font-size: 46px;
+            text-shadow: 2px 2px 0 #400018;
+            box-shadow: inset 0 -4px 0 rgba(0,0,0,0.35), inset 0 2px 0 rgba(255,200,220,0.2),
+                        0 0 8px rgba(220,60,100,0.2);
+        }
+
+        /* Lv8: オレンジレッド */
+        .tile-256 {
+            background: #E06018;
+            color: #fff;
+            border-color: #A03000;
+            border-top-color: #FFA050;
+            font-size: 46px;
+            text-shadow: 2px 2px 0 #401000;
+            box-shadow: inset 0 -4px 0 rgba(0,0,0,0.35), inset 0 2px 0 rgba(255,180,100,0.2),
+                        0 0 10px rgba(220,80,0,0.25);
+        }
+
+        /* ██ Lv9: 512 ── ここから「光る」 ██ */
+        .tile-512 {
+            background: linear-gradient(160deg, #FF9C20 0%, #E83020 100%);
+            color: #fff;
+            border-color: #A01800;
+            border-top-color: #FFD060;
+            font-size: 46px;
+            text-shadow: 2px 2px 0 #3A0000, 0 0 10px rgba(255,180,0,0.7);
+            box-shadow:
+                inset 0 -4px 0 rgba(0,0,0,0.3),
+                inset 0 2px 0 rgba(255,200,100,0.25),
+                0 0 14px rgba(255,100,0,0.55),
+                0 0 28px rgba(255,60,0,0.2);
+            outline-color: rgba(255,180,60,0.4);
+        }
+
+        /* ██ Lv10: 1024 ── ネオン黄金 ██ */
+        .tile-1024 {
+            background: linear-gradient(150deg, #FFE820 0%, #FF8C00 100%);
+            color: #1A0800;
+            border-color: #A06000;
+            border-top-color: #FFF880;
+            font-size: 38px;
+            text-shadow: 1px 1px 0 rgba(255,255,200,0.7), 2px 2px 0 rgba(100,40,0,0.4);
+            box-shadow:
+                inset 0 -4px 0 rgba(0,0,0,0.22),
+                inset 0 2px 0 rgba(255,255,200,0.3),
+                0 0 18px rgba(255,200,0,0.75),
+                0 0 38px rgba(255,140,0,0.4),
+                0 0 60px rgba(255,80,0,0.15);
+            outline-color: rgba(255,240,80,0.5);
+            animation: glow1024 1.4s ease-in-out infinite alternate;
+        }
+
+        @keyframes glow1024 {
+            from { box-shadow: inset 0 -4px 0 rgba(0,0,0,0.22), 0 0 14px rgba(255,200,0,0.65), 0 0 32px rgba(255,140,0,0.35); }
+            to   { box-shadow: inset 0 -4px 0 rgba(0,0,0,0.22), 0 0 26px rgba(255,220,0,0.95), 0 0 52px rgba(255,160,0,0.5), 0 0 80px rgba(255,80,0,0.2); }
+        }
+
+        /* ██ Lv11: 2048 ── 究極 ██ */
+        .tile-2048 {
+            background: linear-gradient(135deg, #FFF8E0 0%, #FFE050 25%, #FF8C00 60%, #FF2060 100%);
+            color: #1A0000;
+            border-color: #B04000;
+            border-top-color: #fff;
+            font-size: 38px;
+            text-shadow: 1px 1px 0 rgba(255,255,255,0.9), 0 0 6px rgba(255,200,0,0.5);
+            box-shadow:
+                inset 0 -4px 0 rgba(0,0,0,0.18),
+                inset 0 2px 0 rgba(255,255,255,0.4),
+                0 0 22px rgba(255,220,0,1),
+                0 0 44px rgba(255,100,0,0.65),
+                0 0 80px rgba(255,30,80,0.35);
+            outline-color: rgba(255,255,180,0.7);
+            animation: glow2048 0.75s ease-in-out infinite alternate;
+        }
+
+        @keyframes glow2048 {
+            from { box-shadow: inset 0 -4px 0 rgba(0,0,0,0.18), 0 0 18px rgba(255,220,0,0.9), 0 0 40px rgba(255,100,0,0.55); }
+            to   { box-shadow: inset 0 -4px 0 rgba(0,0,0,0.18), 0 0 34px rgba(255,240,80,1), 0 0 65px rgba(255,120,0,0.75), 0 0 110px rgba(255,30,80,0.4); }
+        }
+
+        /* それ以上：虹グロー */
+        .tile-super {
+            background: linear-gradient(135deg, #FF60A0 0%, #D840F8 40%, #40C4FF 100%);
+            color: #fff;
+            border-color: #6000A0;
+            font-size: 32px;
+            text-shadow: 2px 2px 0 #1A0030;
+            box-shadow: 0 0 28px rgba(200,0,255,0.85), 0 0 60px rgba(0,200,255,0.4);
+            animation: glowSuper 0.45s ease-in-out infinite alternate;
+        }
+
+        @keyframes glowSuper {
+            from { box-shadow: 0 0 22px rgba(200,0,255,0.7), 0 0 48px rgba(0,200,255,0.3); }
+            to   { box-shadow: 0 0 40px rgba(220,60,255,1), 0 0 80px rgba(60,220,255,0.55); }
+        }
+
+        /* ══ スクリーンフラッシュ ══ */
+        #screen-flash {
+            position: fixed;
+            inset: 0;
+            z-index: 190;
+            pointer-events: none;
+            opacity: 0;
+        }
+
+        .flash-anim { animation: screenFlash 0.55s ease-out forwards; }
+
+        @keyframes screenFlash {
+            0%   { opacity: 0.65; }
+            100% { opacity: 0; }
+        }
+
+        /* ══ マイルストーンバナー ══ */
+        #milestone-banner {
+            position: fixed;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%) scale(0);
+            z-index: 210;
+            text-align: center;
+            pointer-events: none;
+            display: none;
+        }
+
+        #milestone-banner.show {
+            display: block;
+            animation: bannerPop 2.4s cubic-bezier(0.175,0.885,0.32,1.275) forwards;
+        }
+
+        @keyframes bannerPop {
+            0%   { transform: translate(-50%,-50%) scale(0) rotate(-10deg); opacity: 0; }
+            14%  { transform: translate(-50%,-50%) scale(1.18) rotate(2deg); opacity: 1; }
+            22%  { transform: translate(-50%,-50%) scale(1) rotate(-0.5deg); opacity: 1; }
+            72%  { transform: translate(-50%,-50%) scale(1) rotate(0deg); opacity: 1; }
+            100% { transform: translate(-50%,-50%) scale(0.75) rotate(0deg); opacity: 0; }
+        }
+
+        .banner-inner {
+            background: rgba(6,4,20,0.96);
+            border: 4px solid #fff;
+            box-shadow:
+                5px 5px 0 #0A0820,
+                0 0 40px var(--mc, #FF9800),
+                0 0 80px rgba(255,150,0,0.25);
+            padding: 14px 40px 10px;
+        }
+
+        .banner-title {
+            font-size: 20px;
+            letter-spacing: 6px;
+            color: var(--mc, #FF9800);
+            text-shadow: 2px 2px 0 #0A0820;
+            display: block;
+        }
+
+        .banner-value {
+            font-size: 84px;
+            line-height: 0.88;
+            color: #fff;
+            text-shadow: 3px 3px 0 #0A0820, 0 0 24px var(--mc, #FF9800);
+            display: block;
+        }
+
+        .banner-sub {
+            font-size: 18px;
+            letter-spacing: 3px;
+            color: rgba(255,255,255,0.68);
+            text-shadow: 1px 1px 0 #0A0820;
+            display: block;
+            margin-top: 2px;
+        }
+
+        /* ピクセルパーティクル */
+        .px-particle {
+            position: fixed;
+            pointer-events: none;
+            z-index: 205;
+            animation: particleFly linear forwards;
+            image-rendering: pixelated;
+        }
+
+        @keyframes particleFly {
+            0%   { transform: translate(0,0) scale(1); opacity: 1; }
+            80%  { opacity: 0.8; }
+            100% { transform: translate(var(--px,0),var(--py,80px)) scale(0); opacity: 0; }
+        }
+
+        /* ══ ゲームオーバー ══ */
+        #game-over {
+            position: absolute;
+            inset: 0;
+            background: rgba(4,2,16,0.97);
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 100;
+            text-align: center;
+        }
+
+        #game-over.show {
+            display: flex;
+            animation: fadeIn 0.35s ease;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to   { opacity: 1; }
+        }
+
+        #game-over h2 {
+            font-size: 60px;
+            color: #fff;
+            text-shadow: 4px 4px 0 #EC407A, 6px 6px 0 #0A0820;
+            margin-bottom: 6px;
+        }
+
+        #final-score-msg {
+            font-size: 36px;
+            color: #F48FB1;
+            text-shadow: 2px 2px 0 #0A0820;
+            margin-bottom: 18px;
+        }
+
+        .hint {
+            font-size: 14px;
+            color: rgba(255,255,255,0.25);
+            letter-spacing: 2px;
+            z-index: 10;
+            position: relative;
+        }
+
+        /* ══ モバイル ══ */
+        @media (max-width: 520px) {
+            :root {
+                --grid-size: 308px;
+                --gap: 8px;
+                --tile-size: 71px;
+            }
+
+            .title-container h1 { font-size: 70px; }
+            .subtitle { font-size: 14px; letter-spacing: 4px; }
+            .score-value { font-size: 28px; }
+            .score-container { min-width: 82px; padding: 2px 10px; }
+            .tile { font-size: 32px; }
+            .tile-128, .tile-256, .tile-512 { font-size: 26px; }
+            .tile-1024, .tile-2048 { font-size: 21px; }
+            .tile-super { font-size: 17px; }
+            .banner-value { font-size: 58px; }
+            #game-over h2 { font-size: 44px; }
+            #final-score-msg { font-size: 26px; }
+        }
+    </style>
+</head>
+<body>
+
+<div id="bg-layer"></div>
+
+<!-- Celeste風ピクセル山シルエット -->
+<svg id="mountain-svg" viewBox="0 0 1200 480" preserveAspectRatio="xMidYMax slice" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+        <linearGradient id="mg1" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#151840"/>
+            <stop offset="100%" stop-color="#080A28"/>
+        </linearGradient>
+        <linearGradient id="mg2" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#221260"/>
+            <stop offset="100%" stop-color="#0C0830"/>
+        </linearGradient>
+        <linearGradient id="mg3" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#321870"/>
+            <stop offset="100%" stop-color="#140A38"/>
+        </linearGradient>
+    </defs>
+
+    <!-- 遠景 -->
+    <polygon fill="url(#mg1)" opacity="0.45"
+        points="0,480 0,310 20,310 20,290 40,290 40,270 60,270 60,250 80,250 80,230 100,230
+                120,230 120,210 140,210 140,190 160,190 160,170 180,170 200,170 200,150 220,150
+                240,150 240,130 260,130 280,130 280,110 300,110 320,110 320,130 340,130 340,150
+                360,150 360,170 380,170 380,190 400,190 420,190 420,210 440,210 460,210 460,230
+                480,230 500,230 500,250 520,250 540,250 540,230 560,230 560,210 580,210 580,190
+                600,190 600,170 620,170 620,150 640,150 660,150 660,130 680,130 700,130 700,150
+                720,150 720,170 740,170 760,170 760,190 780,190 800,190 800,210 820,210 840,210
+                840,230 860,230 880,230 880,250 900,250 920,250 920,270 940,270 960,270 960,290
+                980,290 1000,290 1000,310 1020,310 1040,310 1040,330 1060,330 1080,330 1100,330
+                1120,330 1120,350 1140,350 1160,350 1200,350 1200,480"/>
+
+    <!-- 中景 -->
+    <polygon fill="url(#mg2)" opacity="0.62"
+        points="0,480 0,380 20,380 20,360 40,360 40,340 60,340 60,320 80,320 80,300 100,300
+                120,300 120,270 140,270 140,250 160,250 160,220 180,220 180,200 200,200 200,180
+                220,180 220,160 240,160 240,140 260,140 260,120 280,120 280,100 300,100 300,120
+                320,120 320,100 340,100 360,100 360,80  380,80  400,80  400,100 420,100 420,120
+                440,120 440,140 460,140 460,160 480,160 480,180 500,180 500,200 520,200 540,200
+                540,220 560,220 560,240 580,240 580,260 600,260 600,280 620,280 640,280 640,300
+                660,300 680,300 680,320 700,320 720,320 720,300 740,300 740,280 760,280 760,260
+                780,260 800,260 800,280 820,280 840,280 840,300 860,300 880,300 880,320 900,320
+                920,320 920,340 940,340 960,340 960,360 980,360 1000,360 1000,380 1020,380
+                1040,380 1060,380 1060,400 1080,400 1100,400 1120,400 1140,420 1160,420 1200,420
+                1200,480"/>
+
+    <!-- 手前 -->
+    <polygon fill="url(#mg3)" opacity="0.78"
+        points="0,480 0,440 20,440 20,420 40,420 40,400 60,400 60,380 80,380 80,360 100,360
+                100,340 120,340 120,320 140,320 140,300 160,300 160,280 180,280 180,260 200,260
+                200,240 220,240 220,220 240,220 240,200 260,200 260,180 280,180 280,200 300,200
+                300,220 320,220 320,240 340,240 340,260 360,260 360,280 380,280 380,300 400,300
+                400,320 420,320 420,340 440,340 440,360 460,360 460,380 480,380 480,400 500,400
+                500,420 520,420 540,420 540,440 560,440 580,440 580,460 600,460 620,460 640,460
+                640,480"/>
+
+    <!-- 雪冠（ピクセル角張り）-->
+    <g fill="#E8F4FF" opacity="0.88">
+        <rect x="380" y="80"  width="40" height="8"/>
+        <rect x="388" y="72"  width="24" height="8"/>
+        <rect x="396" y="64"  width="8"  height="8"/>
+
+        <rect x="280" y="100" width="32" height="8"/>
+        <rect x="288" y="92"  width="16" height="8"/>
+        <rect x="296" y="84"  width="8"  height="8"/>
+
+        <rect x="320" y="100" width="32" height="8"/>
+        <rect x="328" y="92"  width="16" height="8"/>
+
+        <rect x="720" y="300" width="24" height="8"/>
+        <rect x="728" y="292" width="8"  height="8"/>
+
+        <rect x="680" y="80"  width="40" height="10"/>
+        <rect x="688" y="70"  width="24" height="10"/>
+    </g>
+
+    <!-- 日の出グロー -->
+    <ellipse cx="600" cy="480" rx="320" ry="130" fill="#FF8048" opacity="0.1"/>
+    <ellipse cx="600" cy="490" rx="180" ry="75"  fill="#FFD090" opacity="0.09"/>
+</svg>
+
+<!-- スクリーンフラッシュ -->
+<div id="screen-flash"></div>
+
+<!-- マイルストーンバナー -->
+<div id="milestone-banner">
+    <div class="banner-inner">
+        <span class="banner-title" id="banner-title">MILESTONE!</span>
+        <span class="banner-value" id="banner-value">512</span>
+        <span class="banner-sub"   id="banner-sub">The summit glows!</span>
+    </div>
+</div>
+
+<!-- ヘッダー -->
+<div class="header">
+    <div class="title-container"><h1>2048</h1></div>
+    <div class="subtitle">Zenith Summit</div>
+    <div class="scores-wrapper">
+        <div class="score-container">
+            <span class="score-label">SCORE</span>
+            <span id="score" class="score-value">0</span>
+        </div>
+        <div class="score-container">
+            <span class="score-label">BEST</span>
+            <span id="best-score" class="score-value">0</span>
+        </div>
+    </div>
+</div>
+
+<div class="controls">
+    <button onclick="resetGame()">▶ Start Climb</button>
+</div>
+
+<div id="game-outer">
+    <div id="game-container">
+        <div id="game-over">
+            <h2>Summit Failed!</h2>
+            <div id="final-score-msg">Score: <span id="final-score">0</span></div>
+            <button onclick="resetGame()">▶ Climb Again</button>
+        </div>
+    </div>
+</div>
+
+<div class="hint">← ↑ ↓ →  /  Swipe</div>
+
+<script>
+// ══ 背景生成 ══════════════════════════════
+(function buildBG() {
+    const bg = document.getElementById('bg-layer');
+
+    // ピクセル雪（3サイズ）
+    for (let i = 0; i < 60; i++) {
+        const s = document.createElement('div');
+        s.className = 'px-snow';
+        const tier = i < 22 ? 2 : i < 48 ? 3 : 4;
+        s.style.cssText = `
+            width:${tier}px;height:${tier}px;
+            left:${Math.random()*100}%;
+            animation-duration:${Math.random()*18+11}s;
+            animation-delay:-${Math.random()*26}s;
+            --drift:${(Math.random()-.5)*55}px;
+            opacity:${Math.random()*0.5+0.25};
+        `;
+        bg.appendChild(s);
+    }
+
+    // ピクセルブロック雲
+    const cloudData = [
+        { top:'10%', w:140, op:0.22, dur:85, delay:0  },
+        { top:'20%', w:90,  op:0.17, dur:62, delay:22 },
+        { top:'7%',  w:180, op:0.14, dur:100,delay:45 },
+        { top:'28%', w:110, op:0.19, dur:74, delay:12 },
+        { top:'15%', w:70,  op:0.15, dur:58, delay:35 },
+        { top:'33%', w:130, op:0.18, dur:92, delay:60 },
+    ];
+
+    cloudData.forEach(def => {
+        const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+        svg.setAttribute('viewBox',`0 0 ${def.w} 28`);
+        svg.setAttribute('width', def.w);
+        svg.setAttribute('height', 28);
+        svg.style.cssText = `
+            position:absolute; top:${def.top}; left:-${def.w+30}px;
+            --cloud-op:${def.op};
+            animation-duration:${def.dur}s;
+            animation-delay:-${def.delay}s;
+        `;
+        svg.classList.add('px-cloud');
+
+        // ブロック雲パターン（ピクセル単位）
+        const W = def.w;
+        const rects = [
+            {x:0,         y:20, w:Math.min(28,W*0.2), h:8},
+            {x:W*0.12,    y:12, w:W*0.28, h:16},
+            {x:W*0.32,    y:4,  w:W*0.36, h:24},
+            {x:W*0.60,    y:10, w:W*0.28, h:18},
+            {x:W*0.80,    y:16, w:W*0.2,  h:12},
+        ];
+
+        rects.forEach(b => {
+            if (b.x > W) return;
+            const r = document.createElementNS('http://www.w3.org/2000/svg','rect');
+            r.setAttribute('x', Math.round(b.x));
+            r.setAttribute('y', Math.round(b.y));
+            r.setAttribute('width',  Math.round(Math.min(b.w, W - b.x)));
+            r.setAttribute('height', Math.round(b.h));
+            r.setAttribute('fill','#fff');
+            svg.appendChild(r);
+        });
+
+        bg.appendChild(svg);
+    });
+})();
+
+// ══ グリッドセル生成 ═══════════════════════
+(function buildGrid() {
+    const c  = document.getElementById('game-container');
+    const go = document.getElementById('game-over');
+    const style = getComputedStyle(document.documentElement);
+    const ts = parseFloat(style.getPropertyValue('--tile-size')) || 112;
+    const gp = parseFloat(style.getPropertyValue('--gap')) || 10;
+    const step = ts + gp;
+    for (let r = 0; r < 4; r++) {
+        for (let col = 0; col < 4; col++) {
+            const cell = document.createElement('div');
+            cell.className = 'grid-cell';
+            cell.style.left = (col * step) + 'px';
+            cell.style.top  = (r   * step) + 'px';
+            c.insertBefore(cell, go);
+        }
+    }
+})();
+
+// ══ ゲームロジック ═════════════════════════
+const container         = document.getElementById('game-container');
+const scoreDisplay      = document.getElementById('score');
+const bestScoreDisplay  = document.getElementById('best-score');
+const gameOverDisplay   = document.getElementById('game-over');
+const finalScoreEl      = document.getElementById('final-score');
+const screenFlash       = document.getElementById('screen-flash');
+const milestoneBanner   = document.getElementById('milestone-banner');
+const bannerTitle       = document.getElementById('banner-title');
+const bannerValue       = document.getElementById('banner-value');
+const bannerSub         = document.getElementById('banner-sub');
+
+let board=[], tilesDOM=[], score=0, bestScore=0;
+let isAnimating=false, gameActive=true;
+const ANIM_MS = 100;
+
+// マイルストーン定義
+const MILESTONES = {
+    512:  { color:'#FF6C20', title:'BLAZING !!',  sub:'The summit glows red!' },
+    1024: { color:'#FFD700', title:'RADIANT !!',  sub:'Golden light at the peak!' },
+    2048: { color:'#FFFFFF', title:'SUMMIT !!!',  sub:'You conquered Zenith Summit!' },
+};
+const reachedMilestones = new Set();
+
+function getStep() {
+    const style = getComputedStyle(document.documentElement);
+    const ts = parseFloat(style.getPropertyValue('--tile-size')) || 112;
+    const gp = parseFloat(style.getPropertyValue('--gap')) || 10;
+    return ts + gp;
+}
+
+// ── Tile ─────────────────────────────────
+class Tile {
+    constructor(row, col, value) {
+        this.row=row; this.col=col; this.value=value;
+        this.id=Date.now()+Math.random();
+        this.isMerged=false;
+        this.element=this._make();
+    }
+    _cls() {
+        return this.value > 2048 ? 'tile tile-super' : `tile tile-${this.value}`;
+    }
+    _make() {
+        const el = document.createElement('div');
+        el.className = this._cls();
+        el.textContent = this.value;
+        const s = getStep();
+        el.style.left = (this.col*s)+'px';
+        el.style.top  = (this.row*s)+'px';
+        container.insertBefore(el, gameOverDisplay);
+        return el;
+    }
+    moveTo(r,c) {
+        const s=getStep();
+        this.row=r; this.col=c;
+        this.element.style.left=(c*s)+'px';
+        this.element.style.top =(r*s)+'px';
+    }
+    updateValue(v) {
+        this.value=v;
+        setTimeout(()=>{
+            this.element.textContent=v;
+            this.element.className=this._cls();
+            this.element.classList.add('tile-merged');
+            setTimeout(()=>this.element.classList.remove('tile-merged'), ANIM_MS);
+        }, ANIM_MS);
+    }
+    remove() {
+        this.element.classList.add('tile-ghost');
+        tilesDOM=tilesDOM.filter(t=>t.id!==this.id);
+        setTimeout(()=>this.element.remove(), ANIM_MS+30);
+    }
+}
+
+// ── 初期化 ────────────────────────────────
+function initGame() {
+    tilesDOM.forEach(t=>t.element&&t.element.remove());
+    board=Array(4).fill(null).map(()=>Array(4).fill(0));
+    tilesDOM=[]; score=0;
+    try { bestScore=parseInt(localStorage.getItem('2048-zenith-best'))||0; } catch(e){}
+    updateScore(0);
+    bestScoreDisplay.textContent=bestScore;
+    gameOverDisplay.style.display='none';
+    gameOverDisplay.classList.remove('show');
+    gameActive=true; isAnimating=false;
+    reachedMilestones.clear();
+    addTile(); addTile();
+}
+
+function addTile() {
+    const empty=[];
+    for(let r=0;r<4;r++) for(let c=0;c<4;c++) if(board[r][c]===0) empty.push({r,c});
+    if(!empty.length) return;
+    const {r,c}=empty[Math.floor(Math.random()*empty.length)];
+    const v=Math.random()<0.9?2:4;
+    board[r][c]=v;
+    const t=new Tile(r,c,v);
+    t.element.classList.add('tile-new');
+    tilesDOM.push(t);
+}
+
+function updateScore(add) {
+    score+=add;
+    scoreDisplay.textContent=score;
+    if(add>0){
+        scoreDisplay.classList.remove('bump');
+        void scoreDisplay.offsetWidth;
+        scoreDisplay.classList.add('bump');
+    }
+    if(score>bestScore){
+        bestScore=score;
+        bestScoreDisplay.textContent=bestScore;
+        try{localStorage.setItem('2048-zenith-best',bestScore);}catch(e){}
+    }
+}
+
+// ── マイルストーン演出 ────────────────────
+function triggerMilestone(value) {
+    if(reachedMilestones.has(value)) return;
+    reachedMilestones.add(value);
+    const def=MILESTONES[value]||{color:'#FF60FF',title:'LEGEND !!',sub:'Beyond all limits!'};
+
+    // フラッシュ
+    screenFlash.style.background=def.color;
+    screenFlash.classList.remove('flash-anim');
+    void screenFlash.offsetWidth;
+    screenFlash.classList.add('flash-anim');
+
+    // パーティクル
+    spawnParticles(def.color, value);
+
+    // バナー
+    milestoneBanner.style.setProperty('--mc', def.color);
+    bannerTitle.textContent=def.title;
+    bannerValue.textContent=value;
+    bannerSub.textContent=def.sub;
+    milestoneBanner.classList.remove('show');
+    void milestoneBanner.offsetWidth;
+    milestoneBanner.style.display='block';
+    milestoneBanner.classList.add('show');
+    setTimeout(()=>{
+        milestoneBanner.classList.remove('show');
+        milestoneBanner.style.display='none';
+    }, 2500);
+}
+
+function spawnParticles(color, value) {
+    // 数値が高いほどパーティクルが多い
+    const base  = value >= 2048 ? 50 : value >= 1024 ? 36 : 24;
+    const cx    = window.innerWidth/2;
+    const cy    = window.innerHeight/2;
+    const sizes = [4, 6, 8, 10];
+    const palette = [color, '#FFFFFF', '#FFE566', '#FF80AB', '#80E8FF', '#C0FFAA'];
+
+    for(let i=0; i<base; i++){
+        const p=document.createElement('div');
+        p.className='px-particle';
+        const angle=(i/base)*Math.PI*2+(Math.random()-0.5)*0.5;
+        const dist=60+Math.random()*220;
+        const px=Math.cos(angle)*dist;
+        const py=Math.sin(angle)*dist - 30;
+        const sz=sizes[Math.floor(Math.random()*sizes.length)];
+        const dur=0.5+Math.random()*0.6;
+        p.style.cssText=`
+            left:${cx}px; top:${cy}px;
+            width:${sz}px; height:${sz}px;
+            background:${palette[Math.floor(Math.random()*palette.length)]};
+            --px:${px}px; --py:${py}px;
+            animation-duration:${dur}s;
+            animation-delay:${Math.random()*0.18}s;
+        `;
+        document.body.appendChild(p);
+        setTimeout(()=>p.remove(),(dur+0.25)*1000);
+    }
+}
+
+// ── 移動ロジック ──────────────────────────
+function move(dir) {
+    if(isAnimating||!gameActive) return;
+    isAnimating=true;
+
+    let changed=false, gained=0;
+    tilesDOM.forEach(t=>{t.isMerged=false;});
+
+    const vert=dir==='up'||dir==='down';
+    const fwd =dir==='right'||dir==='down';
+
+    for(let i=0;i<4;i++){
+        for(let j=fwd?2:1; fwd?j>=0:j<4; fwd?j--:j++){
+            const r=vert?j:i, c=vert?i:j;
+            if(board[r][c]===0) continue;
+
+            let nr=r, nc=c;
+            const src=tilesDOM.find(t=>t.row===r&&t.col===c);
+
+            while(true){
+                const sr=nr+(dir==='up'?-1:dir==='down'?1:0);
+                const sc=nc+(dir==='left'?-1:dir==='right'?1:0);
+                if(sr<0||sr>=4||sc<0||sc>=4) break;
+                if(board[sr][sc]===0){nr=sr;nc=sc;}
+                else if(board[sr][sc]===board[r][c]){
+                    const dt=tilesDOM.find(t=>t.row===sr&&t.col===sc);
+                    if(dt&&!dt.isMerged){nr=sr;nc=sc;}
+                    break;
+                } else break;
+            }
+
+            if(nr!==r||nc!==c){
+                if(board[nr][nc]===board[r][c]){
+                    const nv=board[r][c]*2;
+                    board[nr][nc]=nv; board[r][c]=0;
+                    gained+=nv;
+                    const dst=tilesDOM.find(t=>t.row===nr&&t.col===nc);
+                    src.moveTo(nr,nc);
+                    dst.remove();
+                    src.updateValue(nv);
+                    src.isMerged=true;
+                    // マイルストーン判定
+                    if(MILESTONES[nv]) setTimeout(()=>triggerMilestone(nv), ANIM_MS+40);
+                } else {
+                    board[nr][nc]=board[r][c]; board[r][c]=0;
+                    src.moveTo(nr,nc);
+                }
+                changed=true;
+            }
+        }
+    }
+
+    if(changed){
+        setTimeout(()=>{
+            addTile();
+            updateScore(gained);
+            isAnimating=false;
+            checkGameOver();
+        }, ANIM_MS+20);
+    } else {
+        isAnimating=false;
+    }
+}
+
+function checkGameOver(){
+    for(let r=0;r<4;r++) if(board[r].includes(0)) return;
+    for(let r=0;r<4;r++) for(let c=0;c<3;c++) if(board[r][c]===board[r][c+1]) return;
+    for(let c=0;c<4;c++) for(let r=0;r<3;r++) if(board[r][c]===board[r+1][c]) return;
+    gameActive=false;
+    finalScoreEl.textContent=score;
+    setTimeout(()=>{
+        gameOverDisplay.style.display='flex';
+        void gameOverDisplay.offsetWidth;
+        gameOverDisplay.classList.add('show');
+    }, ANIM_MS*2);
+}
+
+function resetGame(){ initGame(); }
+
+// ── 入力 ─────────────────────────────────
+window.addEventListener('keydown', e=>{
+    const map={ArrowLeft:'left',ArrowRight:'right',ArrowUp:'up',ArrowDown:'down'};
+    if(map[e.key]){e.preventDefault();move(map[e.key]);}
+});
+
+let tx=null,ty=null;
+window.addEventListener('touchstart', e=>{tx=e.touches[0].clientX;ty=e.touches[0].clientY;},{passive:false});
+window.addEventListener('touchmove',  e=>e.preventDefault(),{passive:false});
+window.addEventListener('touchend',   e=>{
+    if(tx==null) return;
+    const dx=e.changedTouches[0].clientX-tx, dy=e.changedTouches[0].clientY-ty;
+    if(Math.max(Math.abs(dx),Math.abs(dy))>25)
+        move(Math.abs(dx)>Math.abs(dy)?(dx>0?'right':'left'):(dy>0?'down':'up'));
+    tx=ty=null;
+},{passive:false});
+
+initGame();
+</script>
+</body>
+</html>
